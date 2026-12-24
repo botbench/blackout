@@ -6,7 +6,7 @@
 dir="${AZ0X_SCRIPT_SRCDIR:-$(pwd)}"
 UNIT=blackout-ui
 LOG=/run/blackout-ui.log
-SECONDS_MAX=60          # the program ends itself after this time without a touch
+SECONDS_MAX=120         # the program ends itself after this time without a touch
 MIN_UP=15               # seconds that MPC must run before we stop it
 
 # A second press while it already starts or runs.
@@ -35,7 +35,8 @@ systemd-run --unit=$UNIT --collect --quiet \
     --working-directory="$dir" \
     --property=ExecStartPre="/bin/systemctl stop acvs.service" \
     --property=ExecStopPost="/bin/systemctl start acvs.service" \
-    --property=RuntimeMaxSec=900 \
+    --property=ExecStopPost="-\"$dir/blackout\" --wake" \
+    --property=RuntimeMaxSec=1800 \
     --property=TimeoutStopSec=5 \
     --property=StandardOutput=append:$LOG \
     --property=StandardError=append:$LOG \

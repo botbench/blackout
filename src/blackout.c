@@ -1,8 +1,9 @@
-/* Blackout, test version: shows one full-screen page with an Exit button.
+/* Blackout: the settings page.
  *
  *   blackout --self-test          check fonts and drawing; needs no screen
  *   blackout --render FILE.ppm    write the page to a picture; needs no screen
- *   blackout --seconds N          run; end after N seconds without a touch
+ *   blackout --wake               turn the backlight on if it is off
+ *   blackout --seconds N          run; end without saving after N seconds without a touch
  *
  * launch.sh stops MPC before this program and systemd starts MPC after it.
  *
@@ -36,6 +37,8 @@
 
 #define W 1280
 #define H 800
+#include "config.h"
+
 #define BACKLIGHT "/sys/class/backlight/backlight-0/brightness"
 
 static uint32_t page[H][W];                 /* 0xRRGGBB */
@@ -103,8 +106,8 @@ static int load_font(Font *f, const char *dir, const char *name)
     return 0;
 }
 
-/* ASCII text, centred on cx, with the baseline at y. */
-static void text(const Font *f, float px, int cx, int y, uint32_t c, const char *s)
+/* ASCII text with the baseline at y. align: -1 starts at x0, 0 is centred on it, 1 ends at it. */
+static void text(const Font *f, float px, int align, int x0, int y, uint32_t c, const char *s)
 {
     float scale = stbtt_ScaleForMappingEmToPixels(&f->info, px), x = 0;
     for (const char *p = s; *p; p++) {
@@ -112,7 +115,7 @@ static void text(const Font *f, float px, int cx, int y, uint32_t c, const char 
         stbtt_GetCodepointHMetrics(&f->info, *p, &adv, &lsb);
         x += scale * (float)(adv + (p[1] ? stbtt_GetCodepointKernAdvance(&f->info, *p, p[1]) : 0));
     }
-    x = (float)cx - x / 2;
+    x = align < 0 ? (float)x0 : align ? (float)x0 - x : (float)x0 - x / 2;
     for (const char *p = s; *p; p++) {
         int gw, gh, ox, oy, adv, lsb;
         float whole = floorf(x);
@@ -130,31 +133,131 @@ static void text(const Font *f, float px, int cx, int y, uint32_t c, const char 
 
 /* ---- the page ---- */
 
-enum { EXIT_X = 440, EXIT_Y = 500, EXIT_W = 400, EXIT_H = 130 };
-
 typedef struct { int down, x, y; int start_x, start_y; } Touch;
 
-static int in_exit(int x, int y)
+enum { NONE, TOGGLE, TEST, CANCEL, SAVE, WALL = 100, BATT = 200 };
+
+/* Minutes; 0 is "Never". Only the times from the MPC's own menu: if the file has another time,
+ * the MPC sets it to "Never" when that menu opens. */
+static const int minutes[] = { 0, 1, 2, 3, 5, 10 };
+enum { CHOICES = sizeof minutes / sizeof minutes[0], LEFT = 60, SEG_W = 193, SEG_H = 84,
+       TOGGLE_Y = 132, WALL_Y = 320, BATT_Y = 502, FOOT_Y = 670, FOOT_H = 92 };
+
+typedef struct {
+    Config old, now;
+    Touch touch;
+    int left;                   /* seconds until the page closes */
+    const char *error;          /* shown in place of the settings */
+    const char *closing;        /* shown while the page ends */
+} Page;
+
+typedef struct { int id, x, y, w, h; } Area;
+
+static int areas(const Page *p, Area *a)
 {
-    return x >= EXIT_X && x < EXIT_X + EXIT_W && y >= EXIT_Y && y < EXIT_Y + EXIT_H;
+    int n = 0;
+    if (p->closing) return 0;
+    if (p->error) { a[n++] = (Area){ CANCEL, 490, FOOT_Y, 300, FOOT_H }; return n; }
+    if (p->now.installed) a[n++] = (Area){ TOGGLE, LEFT, TOGGLE_Y, W - 2 * LEFT, 104 };
+    for (int i = 0; i < CHOICES; i++) a[n++] = (Area){ WALL + i, LEFT + i * SEG_W, WALL_Y, SEG_W, SEG_H };
+    for (int i = 0; i < CHOICES; i++) a[n++] = (Area){ BATT + i, LEFT + i * SEG_W, BATT_Y, SEG_W, SEG_H };
+    a[n++] = (Area){ TEST, LEFT, FOOT_Y, 300, FOOT_H };
+    a[n++] = (Area){ CANCEL, 640, FOOT_Y, 280, FOOT_H };
+    a[n++] = (Area){ SAVE, 940, FOOT_Y, 280, FOOT_H };
+    return n;
 }
 
-static void draw(const Touch *t, int left, int leaving)
+static int hit(const Page *p, int x, int y)
 {
-    char line[80];
+    Area a[32];
+    int n = areas(p, a);
+    for (int i = 0; i < n; i++)
+        if (x >= a[i].x && x < a[i].x + a[i].w && y >= a[i].y && y < a[i].y + a[i].h) return a[i].id;
+    return NONE;
+}
+
+/* The control that the finger is on, if it also started there. */
+static int held(const Page *p)
+{
+    int id = hit(p, p->touch.x, p->touch.y);
+    return id == hit(p, p->touch.start_x, p->touch.start_y) ? id : NONE;
+}
+
+static void choices(const char *power, int base, int y, const Page *p, long ms, int press)
+{
+    char s[96];
+    snprintf(s, sizeof s, "%s: minutes until the screen %s", power, p->now.on && p->now.installed ? "turns off" : "dims");
+    text(&regular, 32, -1, LEFT, y - 20, 0xc4c6cd, s);
+    box(LEFT, y, SEG_W * CHOICES, SEG_H, 16, 0x26282e);
+    int known = 0;
+    for (int i = 0; i < CHOICES; i++) {
+        int x = LEFT + i * SEG_W, chosen = ms == minutes[i] * 60000L;
+        known |= chosen;
+        if (chosen) box(x + 5, y + 5, SEG_W - 10, SEG_H - 10, 12, 0xd42a38);
+        else if (press == base + i) box(x + 5, y + 5, SEG_W - 10, SEG_H - 10, 12, 0x3c3f48);
+        if (minutes[i]) snprintf(s, sizeof s, "%d", minutes[i]); else snprintf(s, sizeof s, "Never");
+        text(&semibold, 36, 0, x + SEG_W / 2, y + 55, chosen ? 0xffffff : 0xdcdde2, s);
+    }
+    if (!known) {
+        if (ms > 0) snprintf(s, sizeof s, "now %.3g", (double)ms / 60000); else snprintf(s, sizeof s, "now: MPC default");
+        text(&regular, 28, 1, W - LEFT, y - 20, 0xffc24a, s);
+    }
+}
+
+static void button(const char *label, int x, int w, int pressed, int main_one)
+{
+    box(x, FOOT_Y, w, FOOT_H, 16, main_one ? (pressed ? 0x9e1c27 : 0xd42a38) : (pressed ? 0x50535d : 0x363942));
+    text(&semibold, 40, 0, x + w / 2, FOOT_Y + 60, 0xffffff, label);
+}
+
+static void draw(const Page *p)
+{
+    char s[96];
+    int press = p->touch.down ? held(p) : NONE;
     fill(0x15161a);
-    text(&semibold, 104, W / 2, 235, 0xf2f2f4, "Blackout");
-    if (leaving) {
-        text(&regular, 40, W / 2, 420, 0xb9bbc3, "Starting MPC...");
+    if (p->closing) {
+        text(&semibold, 104, 0, W / 2, 330, 0xf2f2f4, "Blackout");
+        text(&regular, 40, 0, W / 2, 440, 0xc4c6cd, p->closing);
         return;
     }
-    text(&regular, 38, W / 2, 325, 0xb9bbc3, "Test screen. The MPC app has stopped.");
-    int pressed = t->down && in_exit(t->start_x, t->start_y) && in_exit(t->x, t->y);
-    box(EXIT_X, EXIT_Y, EXIT_W, EXIT_H, 20, pressed ? 0x9e1c27 : 0xd42a38);
-    text(&semibold, 54, W / 2, EXIT_Y + 84, 0xffffff, "Exit");
-    snprintf(line, sizeof line, "MPC returns in %d s if you do not touch the screen.", left);
-    text(&regular, 32, W / 2, 725, 0x8d909b, line);
-    if (t->down) box(t->x - 22, t->y - 22, 44, 44, 22, 0xffc24a);   /* shows where the touch is */
+    text(&semibold, 60, -1, LEFT, 92, 0xf2f2f4, "Blackout");
+    snprintf(s, sizeof s, "MPC returns in %d s without saving", p->left);
+    text(&regular, 28, 1, W - LEFT, 86, 0x9a9da8, s);
+    if (p->error) {
+        text(&semibold, 48, 0, W / 2, 340, 0xffc24a, "Not saved");
+        text(&regular, 36, 0, W / 2, 420, 0xdcdde2, p->error);
+        button("Back to MPC", 490, 300, press == CANCEL, 0);
+        return;
+    }
+
+    const Config *c = &p->now;
+    box(LEFT, TOGGLE_Y, W - 2 * LEFT, 104, 16, press == TOGGLE ? 0x30333a : 0x26282e);
+    text(&semibold, 38, -1, LEFT + 28, TOGGLE_Y + 48, 0xf2f2f4, "Turn the screen off when idle");
+    const char *note = !c->installed ? "The start-up script is missing. Run install.sh again."
+                     : c->on && !c->scripts ? "Also turn on Preferences > Enhancements > Unverified Controller Scripts."
+                     : c->on ? "The screen goes black. Touch it to turn it on." : "The screen only dims, as Akai made it.";
+    text(&regular, 27, -1, LEFT + 28, TOGGLE_Y + 85, !c->installed || (c->on && !c->scripts) ? 0xffc24a : 0xa9acb6, note);
+    if (c->installed) {
+        int x = W - LEFT - 28 - 120, y = TOGGLE_Y + 22;
+        text(&semibold, 32, 1, x - 22, y + 42, 0xdcdde2, c->on ? "On" : "Off");
+        box(x, y, 120, 60, 30, c->on ? 0xd42a38 : 0x4b4e58);
+        box(c->on ? x + 65 : x + 5, y + 5, 50, 50, 25, 0xffffff);
+    }
+    choices("Wall power", WALL, WALL_Y, p, c->wall, press);
+    choices("Battery", BATT, BATT_Y, p, c->batt, press);
+    button("Test", LEFT, 300, press == TEST, 0);
+    button("Cancel", 640, 280, press == CANCEL, 0);
+    button("Save", 940, 280, press == SAVE, 1);
+}
+
+/* Changes the page for one control. Returns the control if the main loop must act on it. */
+static int act(Page *p, int id)
+{
+    if (id == TOGGLE) p->now.on = !p->now.on;
+    else if (id >= WALL && id < WALL + CHOICES) p->now.wall = minutes[id - WALL] * 60000L;
+    else if (id >= BATT && id < BATT + CHOICES) p->now.batt = minutes[id - BATT] * 60000L;
+    else return id;
+    return NONE;
 }
 
 /* ---- screen ---- */
@@ -265,7 +368,7 @@ static int panel_open(Panel *p)
     return -1;
 }
 
-/* One event. Returns 1 when the Exit button was pressed and released. */
+/* One event. Returns 1 when a finger went down, 2 when it went up, else 0. */
 static int panel_event(Panel *p, Touch *t, const struct input_event *e)
 {
     if (e->type == EV_ABS) {
@@ -281,26 +384,40 @@ static int panel_event(Panel *p, Touch *t, const struct input_event *e)
     if (p->active >= 0 && p->id[p->active] < 0) {           /* the finger went up */
         p->active = -1;
         t->down = 0;
-        return in_exit(t->start_x, t->start_y) && in_exit(t->x, t->y);
+        return 2;
     }
     int first = 0;
     for (int i = 0; p->active < 0 && i < SLOTS; i++) if (p->id[i] >= 0) { p->active = i; first = 1; }
     if (p->active >= 0) {
         t->x = (2047 - p->ry[p->active]) * W / 2048;
         t->y = p->rx[p->active] * H / 2048;
-        if (first) { t->down = 1; t->start_x = t->x; t->start_y = t->y; }
+        if (first) { t->down = 1; t->start_x = t->x; t->start_y = t->y; return 1; }
     }
     return 0;
 }
 
 /* ---- main ---- */
 
-static void wake_backlight(void)
+static int backlight_get(void)
 {
     int v = -1;
     FILE *f = fopen(BACKLIGHT, "r");
     if (f) { if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); }
-    if (v >= 0 && v < 5 && (f = fopen(BACKLIGHT, "w"))) { fputs("28", f); fclose(f); }
+    return v;
+}
+
+static void backlight_set(int v)
+{
+    FILE *f = fopen(BACKLIGHT, "w");
+    if (f) { fprintf(f, "%d", v); fclose(f); }
+}
+
+/* The normal level. If the screen is off or dim now, the MPC's "Brightest". */
+static int backlight_wake(void)
+{
+    int v = backlight_get();
+    if (v >= 0 && v < 5) backlight_set(v = 29);
+    return v;
 }
 
 static int write_ppm(const char *path)
@@ -317,11 +434,12 @@ static int write_ppm(const char *path)
 
 int main(int argc, char **argv)
 {
-    int limit = 60, self_test = 0;
+    int limit = 120, self_test = 0;
     const char *render = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--self-test")) self_test = 1;
         else if (!strcmp(argv[i], "--render") && i + 1 < argc) render = argv[++i];
+        else if (!strcmp(argv[i], "--wake")) { backlight_wake(); return 0; }
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) limit = atoi(argv[++i]);
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
@@ -336,8 +454,12 @@ int main(int argc, char **argv)
     if (slash) *slash = 0;
     if (load_font(&regular, dir, "TitilliumWeb-Regular.ttf") || load_font(&semibold, dir, "TitilliumWeb-SemiBold.ttf")) return 1;
 
-    Touch touch = { 0 };
-    draw(&touch, limit, 0);
+    Page page_state = { .left = limit };
+    Page *p = &page_state;
+    p->error = config_read(&p->old);
+    p->now = p->old;
+    if (self_test) p->error = NULL;             /* draw the full page */
+    draw(p);
     if (render) return write_ppm(render);
     if (self_test) { puts("blackout: self-test OK"); return 0; }
 
@@ -348,15 +470,15 @@ int main(int argc, char **argv)
 
     Panel panel;
     Screen screen = { 0 };
-    if (panel_open(&panel)) return 1;           /* without touch there is no Exit button */
+    if (panel_open(&panel)) return 1;           /* without touch the page cannot be used */
     if (screen_open(&screen)) return 1;
-    wake_backlight();
+    int light = backlight_wake();
     screen_show(&screen);
-    puts("blackout: running");
+    printf("blackout: running, on=%d wall=%ld battery=%ld\n", p->old.on, p->old.wall, p->old.batt);
 
     const char *why = "stopped";
-    double last = now_s();
-    int shown = limit, leave = 0;
+    double last = now_s(), black = 0;           /* black: when the test ends by itself; 0 = no test */
+    int leave = 0, ignore = 0;                  /* ignore: this finger only woke the screen */
     while (!stopping && !leave) {
         struct pollfd pf = { .fd = panel.fd, .events = POLLIN };
         int ready = poll(&pf, 1, 100), changed = 0;
@@ -365,19 +487,40 @@ int main(int argc, char **argv)
         ssize_t got;
         while (ready > 0 && !leave && (got = read(panel.fd, e, sizeof e)) > 0)
             for (size_t i = 0; i < (size_t)got / sizeof e[0] && !leave; i++) {
-                if (panel_event(&panel, &touch, &e[i])) { leave = 1; why = "Exit"; }
+                int what = panel_event(&panel, &p->touch, &e[i]), id = NONE;
                 if (e[i].type == EV_SYN) { changed = 1; last = now_s(); }
+                if (what == 1 && black > 0) { backlight_set(light); black = 0; ignore = 1; }
+                if (what == 2) { if (!ignore) id = act(p, held(p)); ignore = 0; }
+                if (id == TEST) { backlight_set(0); black = now_s() + 20; }
+                if (id == CANCEL) { leave = 1; why = "Cancel"; }
+                if (id == SAVE) {
+                    p->error = config_write(&p->old, &p->now);
+                    if (p->error) printf("blackout: not saved: %s\n", p->error);
+                    else {
+                        leave = 1; why = "Save";
+                        printf("blackout: saved, on=%d wall=%ld battery=%ld\n", p->now.on, p->now.wall, p->now.batt);
+                    }
+                }
             }
+        if (black > 0 && now_s() > black) { backlight_set(light); black = 0; last = now_s(); }
+        if (black > 0) last = now_s();
         int left = limit - (int)(now_s() - last);
         if (left <= 0) { why = "time limit"; break; }
-        if (left != shown) { shown = left; changed = 1; }
-        if (changed && !leave) { draw(&touch, left, 0); screen_show(&screen); }
+        if (left != p->left) { p->left = left; changed = 1; }
+        if (changed && !leave) {
+            Touch t = p->touch;
+            if (ignore) p->touch.down = 0;      /* show no pressed button */
+            draw(p);
+            p->touch = t;
+            screen_show(&screen);
+        }
     }
+    if (black > 0) backlight_set(light);
     printf("blackout: end (%s)\n", why);
-    touch.down = 0;
-    draw(&touch, 0, 1);
+    p->closing = !strcmp(why, "Save") ? "Saved. Starting MPC..." : "Nothing changed. Starting MPC...";
+    draw(p);
     screen_show(&screen);
-    usleep(300000);
+    usleep(600000);
     munmap(screen.px, screen.size);
     drmModeRmFB(screen.fd, screen.fb);
     drmDropMaster(screen.fd);
