@@ -66,7 +66,7 @@ int main(void)
         CHECK(tap(&g, x, BATT_Y + 40, x, BATT_Y + 40) == NONE && g.now.batt == minutes[i] * 60000L);
     }
     CHECK(tap(&g, 100, WALL_Y + 40, 400, WALL_Y + 40) == NONE && g.now.wall == 600000);     /* a slide does nothing */
-    CHECK(tap(&g, 200, 710, 200, 710) == TEST);
+    CHECK(tap(&g, 200, 710, 200, 710) == NONE);
     CHECK(tap(&g, 780, 710, 780, 710) == CANCEL);
     CHECK(tap(&g, 1080, 710, 1080, 710) == SAVE);
     CHECK(tap(&g, 1080, 710, 780, 710) == NONE);

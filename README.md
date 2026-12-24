@@ -29,7 +29,6 @@ After a crash, MPC can turn the enhancements off. If the screen only dims again,
 |---|---|
 | Turn the screen off when idle | On: black. Off: MPC only dims, as Akai made it. |
 | Wall power, Battery | Minutes until the screen turns off. These are MPC's own dimming times. |
-| Test | Black now. Touch the screen, or wait 20 seconds, to turn it on. |
 | Save | Changes the settings, then starts MPC. |
 | Cancel | Changes nothing, then starts MPC. This also happens after 120 seconds without a touch. |
 

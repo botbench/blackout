@@ -135,7 +135,7 @@ static void text(const Font *f, float px, int align, int x0, int y, uint32_t c, 
 
 typedef struct { int down, x, y; int start_x, start_y; } Touch;
 
-enum { NONE, TOGGLE, TEST, CANCEL, SAVE, WALL = 100, BATT = 200 };
+enum { NONE, TOGGLE, CANCEL, SAVE, WALL = 100, BATT = 200 };
 
 /* Minutes; 0 is "Never". Only the times from the MPC's own menu: if the file has another time,
  * the MPC sets it to "Never" when that menu opens. */
@@ -161,7 +161,6 @@ static int areas(const Page *p, Area *a)
     if (p->now.installed) a[n++] = (Area){ TOGGLE, LEFT, TOGGLE_Y, W - 2 * LEFT, 104 };
     for (int i = 0; i < CHOICES; i++) a[n++] = (Area){ WALL + i, LEFT + i * SEG_W, WALL_Y, SEG_W, SEG_H };
     for (int i = 0; i < CHOICES; i++) a[n++] = (Area){ BATT + i, LEFT + i * SEG_W, BATT_Y, SEG_W, SEG_H };
-    a[n++] = (Area){ TEST, LEFT, FOOT_Y, 300, FOOT_H };
     a[n++] = (Area){ CANCEL, 640, FOOT_Y, 280, FOOT_H };
     a[n++] = (Area){ SAVE, 940, FOOT_Y, 280, FOOT_H };
     return n;
@@ -245,7 +244,6 @@ static void draw(const Page *p)
     }
     choices("Wall power", WALL, WALL_Y, p, c->wall, press);
     choices("Battery", BATT, BATT_Y, p, c->batt, press);
-    button("Test", LEFT, 300, press == TEST, 0);
     button("Cancel", 640, 280, press == CANCEL, 0);
     button("Save", 940, 280, press == SAVE, 1);
 }
@@ -412,12 +410,11 @@ static void backlight_set(int v)
     if (f) { fprintf(f, "%d", v); fclose(f); }
 }
 
-/* The normal level. If the screen is off or dim now, the MPC's "Brightest". */
-static int backlight_wake(void)
+/* If the screen is off or dim, use the MPC's "Brightest". */
+static void backlight_wake(void)
 {
     int v = backlight_get();
-    if (v >= 0 && v < 5) backlight_set(v = 29);
-    return v;
+    if (v >= 0 && v < 5) backlight_set(29);
 }
 
 static int write_ppm(const char *path)
@@ -472,13 +469,13 @@ int main(int argc, char **argv)
     Screen screen = { 0 };
     if (panel_open(&panel)) return 1;           /* without touch the page cannot be used */
     if (screen_open(&screen)) return 1;
-    int light = backlight_wake();
+    backlight_wake();
     screen_show(&screen);
     printf("blackout: running, on=%d wall=%ld battery=%ld\n", p->old.on, p->old.wall, p->old.batt);
 
     const char *why = "stopped";
-    double last = now_s(), black = 0;           /* black: when the test ends by itself; 0 = no test */
-    int leave = 0, ignore = 0;                  /* ignore: this finger only woke the screen */
+    double last = now_s();
+    int leave = 0;
     while (!stopping && !leave) {
         struct pollfd pf = { .fd = panel.fd, .events = POLLIN };
         int ready = poll(&pf, 1, 100), changed = 0;
@@ -489,9 +486,7 @@ int main(int argc, char **argv)
             for (size_t i = 0; i < (size_t)got / sizeof e[0] && !leave; i++) {
                 int what = panel_event(&panel, &p->touch, &e[i]), id = NONE;
                 if (e[i].type == EV_SYN) { changed = 1; last = now_s(); }
-                if (what == 1 && black > 0) { backlight_set(light); black = 0; ignore = 1; }
-                if (what == 2) { if (!ignore) id = act(p, held(p)); ignore = 0; }
-                if (id == TEST) { backlight_set(0); black = now_s() + 20; }
+                if (what == 2) id = act(p, held(p));
                 if (id == CANCEL) { leave = 1; why = "Cancel"; }
                 if (id == SAVE) {
                     p->error = config_write(&p->old, &p->now);
@@ -502,20 +497,14 @@ int main(int argc, char **argv)
                     }
                 }
             }
-        if (black > 0 && now_s() > black) { backlight_set(light); black = 0; last = now_s(); }
-        if (black > 0) last = now_s();
         int left = limit - (int)(now_s() - last);
         if (left <= 0) { why = "time limit"; break; }
         if (left != p->left) { p->left = left; changed = 1; }
         if (changed && !leave) {
-            Touch t = p->touch;
-            if (ignore) p->touch.down = 0;      /* show no pressed button */
             draw(p);
-            p->touch = t;
             screen_show(&screen);
         }
     }
-    if (black > 0) backlight_set(light);
     printf("blackout: end (%s)\n", why);
     p->closing = !strcmp(why, "Save") ? "Saved. Starting MPC..." : "Nothing changed. Starting MPC...";
     draw(p);
