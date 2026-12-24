@@ -67,7 +67,8 @@ Logs:
 | `launcher/` | what the mode menu reads: `launcher.json`, `launch.sh`, the tile |
 | `tests/` | run by `build.sh` |
 | `assets/` | Titillium Web fonts (SIL Open Font License, see `OFL-TitilliumWeb.txt`) |
-| `vendor/stb_truetype.h` | font drawing by Sean Barrett (public domain or MIT) |
+| `assets/logo-*.png` | cropped, smaller copies of the electric tapioca banner in the same folder |
+| `vendor/stb_*.h` | font drawing and PNG reading by Sean Barrett (public domain or MIT) |
 
 Hardware facts (screen direction, touch range) come from
 [open-mpc/mpc-custom-apps](https://github.com/open-mpc/mpc-custom-apps).

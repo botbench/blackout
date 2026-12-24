@@ -1,6 +1,6 @@
 /* Blackout: the settings page.
  *
- *   blackout --self-test          check fonts and drawing; needs no screen
+ *   blackout --self-test          check fonts, pictures and drawing; needs no screen
  *   blackout --render FILE.ppm    write the page to a picture; needs no screen
  *   blackout --wake               turn the backlight on if it is off
  *   blackout --seconds N          run; end without saving after N seconds without a touch
@@ -33,6 +33,11 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "stb_truetype.h"
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_PNG
+#define STBI_NO_GIF
+#include "stb_image.h"
 #pragma GCC diagnostic pop
 
 #define W 1280
@@ -131,6 +136,33 @@ static void text(const Font *f, float px, int align, int x0, int y, uint32_t c, 
     }
 }
 
+/* ---- pictures ---- */
+
+typedef struct { unsigned char *rgba; int w, h; } Picture;
+static Picture logo_small, logo_large;
+
+static int load_picture(Picture *pic, const char *dir, const char *name)
+{
+    char path[1200];
+    int n;
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    pic->rgba = stbi_load(path, &pic->w, &pic->h, &n, 4);
+    if (pic->rgba) return 0;
+    fprintf(stderr, "picture %s: %s\n", path, stbi_failure_reason());
+    return -1;
+}
+
+static void picture(const Picture *pic, int x0, int y0)
+{
+    for (int y = 0; y < pic->h; y++)
+        for (int x = 0; x < pic->w; x++) {
+            const unsigned char *c = pic->rgba + ((size_t)y * (size_t)pic->w + (size_t)x) * 4;
+            int px = x0 + x, py = y0 + y;
+            if (px >= 0 && px < W && py >= 0 && py < H)
+                page[py][px] = mix(page[py][px], (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2], c[3]);
+        }
+}
+
 /* ---- the page ---- */
 
 typedef struct { int down, x, y; int start_x, start_y; } Touch;
@@ -140,7 +172,7 @@ enum { NONE, TOGGLE, CANCEL, SAVE, WALL = 100, BATT = 200 };
 /* Minutes; 0 is "Never". Only the times from the MPC's own menu: if the file has another time,
  * the MPC sets it to "Never" when that menu opens. */
 static const int minutes[] = { 0, 1, 2, 3, 5, 10 };
-enum { CHOICES = sizeof minutes / sizeof minutes[0], LEFT = 60, SEG_W = 193, SEG_H = 84,
+enum { CHOICES = sizeof minutes / sizeof minutes[0], LEFT = 60, WIDE = W - 2 * LEFT, SEG_H = 84,
        TOGGLE_Y = 132, WALL_Y = 320, BATT_Y = 502, FOOT_Y = 670, FOOT_H = 92 };
 
 typedef struct {
@@ -153,14 +185,17 @@ typedef struct {
 
 typedef struct { int id, x, y, w, h; } Area;
 
+/* The left edge of one time; seg_x(CHOICES) is the right edge of the row. */
+static int seg_x(int i) { return LEFT + i * WIDE / CHOICES; }
+
 static int areas(const Page *p, Area *a)
 {
     int n = 0;
     if (p->closing) return 0;
     if (p->error) { a[n++] = (Area){ CANCEL, 490, FOOT_Y, 300, FOOT_H }; return n; }
     if (p->now.installed) a[n++] = (Area){ TOGGLE, LEFT, TOGGLE_Y, W - 2 * LEFT, 104 };
-    for (int i = 0; i < CHOICES; i++) a[n++] = (Area){ WALL + i, LEFT + i * SEG_W, WALL_Y, SEG_W, SEG_H };
-    for (int i = 0; i < CHOICES; i++) a[n++] = (Area){ BATT + i, LEFT + i * SEG_W, BATT_Y, SEG_W, SEG_H };
+    for (int i = 0; i < CHOICES; i++) a[n++] = (Area){ WALL + i, seg_x(i), WALL_Y, seg_x(i + 1) - seg_x(i), SEG_H };
+    for (int i = 0; i < CHOICES; i++) a[n++] = (Area){ BATT + i, seg_x(i), BATT_Y, seg_x(i + 1) - seg_x(i), SEG_H };
     a[n++] = (Area){ CANCEL, 640, FOOT_Y, 280, FOOT_H };
     a[n++] = (Area){ SAVE, 940, FOOT_Y, 280, FOOT_H };
     return n;
@@ -187,15 +222,15 @@ static void choices(const char *power, int base, int y, const Page *p, long ms, 
     char s[96];
     snprintf(s, sizeof s, "%s: minutes until the screen %s", power, p->now.on && p->now.installed ? "turns off" : "dims");
     text(&regular, 32, -1, LEFT, y - 20, 0xc4c6cd, s);
-    box(LEFT, y, SEG_W * CHOICES, SEG_H, 16, 0x26282e);
+    box(LEFT, y, WIDE, SEG_H, 16, 0x26282e);
     int known = 0;
     for (int i = 0; i < CHOICES; i++) {
-        int x = LEFT + i * SEG_W, chosen = ms == minutes[i] * 60000L;
+        int x = seg_x(i), w = seg_x(i + 1) - x, chosen = ms == minutes[i] * 60000L;
         known |= chosen;
-        if (chosen) box(x + 5, y + 5, SEG_W - 10, SEG_H - 10, 12, 0xd42a38);
-        else if (press == base + i) box(x + 5, y + 5, SEG_W - 10, SEG_H - 10, 12, 0x3c3f48);
+        if (chosen) box(x + 5, y + 5, w - 10, SEG_H - 10, 12, 0xd42a38);
+        else if (press == base + i) box(x + 5, y + 5, w - 10, SEG_H - 10, 12, 0x3c3f48);
         if (minutes[i]) snprintf(s, sizeof s, "%d", minutes[i]); else snprintf(s, sizeof s, "Never");
-        text(&semibold, 36, 0, x + SEG_W / 2, y + 55, chosen ? 0xffffff : 0xdcdde2, s);
+        text(&semibold, 36, 0, x + w / 2, y + 55, chosen ? 0xffffff : 0xdcdde2, s);
     }
     if (!known) {
         if (ms > 0) snprintf(s, sizeof s, "now %.3g", (double)ms / 60000); else snprintf(s, sizeof s, "now: MPC default");
@@ -215,8 +250,8 @@ static void draw(const Page *p)
     int press = p->touch.down ? held(p) : NONE;
     fill(0x15161a);
     if (p->closing) {
-        text(&semibold, 104, 0, W / 2, 330, 0xf2f2f4, "Blackout");
-        text(&regular, 40, 0, W / 2, 440, 0xc4c6cd, p->closing);
+        picture(&logo_large, (W - logo_large.w) / 2, 340 - logo_large.h / 2);
+        text(&regular, 40, 0, W / 2, 540, 0xc4c6cd, p->closing);
         return;
     }
     text(&semibold, 60, -1, LEFT, 92, 0xf2f2f4, "Blackout");
@@ -244,6 +279,7 @@ static void draw(const Page *p)
     }
     choices("Wall power", WALL, WALL_Y, p, c->wall, press);
     choices("Battery", BATT, BATT_Y, p, c->batt, press);
+    picture(&logo_small, LEFT, FOOT_Y + (FOOT_H - logo_small.h) / 2);     /* as high as the buttons */
     button("Cancel", 640, 280, press == CANCEL, 0);
     button("Save", 940, 280, press == SAVE, 1);
 }
@@ -449,7 +485,8 @@ int main(int argc, char **argv)
     dir[n] = 0;
     char *slash = strrchr(dir, '/');
     if (slash) *slash = 0;
-    if (load_font(&regular, dir, "TitilliumWeb-Regular.ttf") || load_font(&semibold, dir, "TitilliumWeb-SemiBold.ttf")) return 1;
+    if (load_font(&regular, dir, "TitilliumWeb-Regular.ttf") || load_font(&semibold, dir, "TitilliumWeb-SemiBold.ttf")
+        || load_picture(&logo_small, dir, "logo-small.png") || load_picture(&logo_large, dir, "logo-large.png")) return 1;
 
     Page page_state = { .left = limit };
     Page *p = &page_state;
@@ -457,6 +494,7 @@ int main(int argc, char **argv)
     p->now = p->old;
     if (self_test) p->error = NULL;             /* draw the full page */
     draw(p);
+    if (getenv("BLACKOUT_CLOSING")) { p->closing = "Saved. Starting MPC..."; draw(p); }    /* for --render */
     if (render) return write_ppm(render);
     if (self_test) { puts("blackout: self-test OK"); return 0; }
 
@@ -509,7 +547,7 @@ int main(int argc, char **argv)
     p->closing = !strcmp(why, "Save") ? "Saved. Starting MPC..." : "Nothing changed. Starting MPC...";
     draw(p);
     screen_show(&screen);
-    usleep(600000);
+    usleep(1500000);
     munmap(screen.px, screen.size);
     drmModeRmFB(screen.fd, screen.fb);
     drmDropMaster(screen.fd);

@@ -61,7 +61,7 @@ int main(void)
     CHECK(tap(&g, 1100, 180, 1100, 180) == NONE && !g.now.on);
     CHECK(tap(&g, 100, 180, 100, 180) == NONE && g.now.on);
     for (int i = 0; i < CHOICES; i++) {
-        int x = LEFT + i * SEG_W + SEG_W / 2;
+        int x = (seg_x(i) + seg_x(i + 1)) / 2;
         CHECK(tap(&g, x, WALL_Y + 40, x, WALL_Y + 40) == NONE && g.now.wall == minutes[i] * 60000L);
         CHECK(tap(&g, x, BATT_Y + 40, x, BATT_Y + 40) == NONE && g.now.batt == minutes[i] * 60000L);
     }
@@ -71,6 +71,7 @@ int main(void)
     CHECK(tap(&g, 1080, 710, 1080, 710) == SAVE);
     CHECK(tap(&g, 1080, 710, 780, 710) == NONE);
     CHECK(tap(&g, 10, 10, 1080, 710) == NONE);
+    CHECK(seg_x(0) == LEFT && seg_x(CHOICES) == 940 + 280);  /* rows and Save end at the same place */
     g.error = "x"; CHECK(tap(&g, 1080, 710, 1080, 710) == NONE); CHECK(tap(&g, 640, 710, 640, 710) == CANCEL);
     g.error = NULL; g.now.installed = 0; g.now.on = 0;
     CHECK(tap(&g, 1100, 180, 1100, 180) == NONE && !g.now.on);

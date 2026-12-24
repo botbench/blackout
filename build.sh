@@ -14,7 +14,8 @@ podman run --rm --platform linux/arm64 -v "$PWD:/work" blackout-build sh -ec '
     gcc $F -s -shared -fPIC -o "dist/Screen Off/screenoff_helper.so" screen-off/screenoff_helper.c
 '
 cp launcher/launcher.json launcher/launch.sh launcher/button.png dist/Blackout/
-cp assets/TitilliumWeb-SemiBold.ttf assets/TitilliumWeb-Regular.ttf assets/OFL-TitilliumWeb.txt dist/Blackout/
+cp assets/TitilliumWeb-SemiBold.ttf assets/TitilliumWeb-Regular.ttf assets/OFL-TitilliumWeb.txt \
+   assets/logo-small.png assets/logo-large.png dist/Blackout/
 cp screen-off/screenOff.lua screen-off/screenOff.ini "dist/Screen Off/"
 cp install-on-mpc.sh dist/setup/
 

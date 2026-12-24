@@ -10,13 +10,13 @@ if [ "${1:-}" = uninstall ]; then
     # Only the files that the installer made, by name.
     cd "/nvme/MPC Documents/Launchers/Blackout" 2>/dev/null &&
         rm -f blackout launch.sh launcher.json button.png \
-              TitilliumWeb-Regular.ttf TitilliumWeb-SemiBold.ttf OFL-TitilliumWeb.txt
+              TitilliumWeb-Regular.ttf TitilliumWeb-SemiBold.ttf OFL-TitilliumWeb.txt logo-small.png logo-large.png
     cd "/nvme/MPC Documents/Devices/Screen Off" 2>/dev/null &&
         rm -f screenOff.ini screenOff.ini.off screenOff.lua screenoff_helper.so
     # The copy that the installer unpacked, and the log. Both are in memory only.
     cd /run/blackout-install/Blackout 2>/dev/null &&
         rm -f blackout launch.sh launcher.json button.png \
-              TitilliumWeb-Regular.ttf TitilliumWeb-SemiBold.ttf OFL-TitilliumWeb.txt
+              TitilliumWeb-Regular.ttf TitilliumWeb-SemiBold.ttf OFL-TitilliumWeb.txt logo-small.png logo-large.png
     cd "/run/blackout-install/Screen Off" 2>/dev/null &&
         rm -f screenOff.ini screenOff.lua screenoff_helper.so
     cd /
@@ -53,7 +53,7 @@ put() {
 }
 
 mkdir -p "$APP" "$DEV"
-for f in launch.sh launcher.json button.png TitilliumWeb-Regular.ttf TitilliumWeb-SemiBold.ttf OFL-TitilliumWeb.txt; do
+for f in launch.sh launcher.json button.png TitilliumWeb-Regular.ttf TitilliumWeb-SemiBold.ttf OFL-TitilliumWeb.txt logo-small.png logo-large.png; do
     put "$FROM/Blackout/$f" "$APP/$f" 644
 done
 put "$FROM/Blackout/blackout" "$APP/blackout" 755
