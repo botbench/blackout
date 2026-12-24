@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Xander Soldaat (electric tapioca)
 # Started by MPC when the Blackout tile is pressed.
 #
 # The program runs in its own systemd unit. systemd stops MPC before it and starts MPC after it,

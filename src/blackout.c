@@ -1,8 +1,12 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Xander Soldaat (electric tapioca) */
 /* Blackout: the settings page.
  *
  *   blackout --self-test          check fonts, pictures and drawing; needs no screen
  *   blackout --render FILE.ppm    write the page to a picture; needs no screen
  *   blackout --wake               turn the backlight on if it is off
+ *   blackout --refresh            if Blackout is on, put the newest start-up script there (install.sh)
+ *   blackout --uninstall          take the start-up script away again (uninstall.sh)
  *   blackout --seconds N          run; end without saving after N seconds without a touch
  *
  * launch.sh stops MPC before this program and systemd starts MPC after it.
@@ -141,15 +145,16 @@ static void text(const Font *f, float px, int align, int x0, int y, uint32_t c, 
 typedef struct { unsigned char *rgba; int w, h; } Picture;
 static Picture logo_small, logo_large;
 
-static int load_picture(Picture *pic, const char *dir, const char *name)
+/* The banner is optional: it has its own licence, so other versions may have to leave it out. */
+static void load_picture(Picture *pic, const char *dir, const char *name)
 {
     char path[1200];
     int n;
     snprintf(path, sizeof path, "%s/%s", dir, name);
     pic->rgba = stbi_load(path, &pic->w, &pic->h, &n, 4);
-    if (pic->rgba) return 0;
-    fprintf(stderr, "picture %s: %s\n", path, stbi_failure_reason());
-    return -1;
+    if (pic->rgba) return;
+    pic->w = pic->h = 0;
+    fprintf(stderr, "no picture %s: %s\n", path, stbi_failure_reason());
 }
 
 static void picture(const Picture *pic, int x0, int y0)
@@ -250,6 +255,7 @@ static void draw(const Page *p)
     int press = p->touch.down ? held(p) : NONE;
     fill(0x15161a);
     if (p->closing) {
+        if (!logo_large.rgba) text(&semibold, 104, 0, W / 2, 375, 0xf2f2f4, "Blackout");
         picture(&logo_large, (W - logo_large.w) / 2, 340 - logo_large.h / 2);
         text(&regular, 40, 0, W / 2, 540, 0xc4c6cd, p->closing);
         return;
@@ -267,7 +273,7 @@ static void draw(const Page *p)
     const Config *c = &p->now;
     box(LEFT, TOGGLE_Y, W - 2 * LEFT, 104, 16, press == TOGGLE ? 0x30333a : 0x26282e);
     text(&semibold, 38, -1, LEFT + 28, TOGGLE_Y + 48, 0xf2f2f4, "Turn the screen off when idle");
-    const char *note = !c->installed ? "The start-up script is missing. Run install.sh again."
+    const char *note = !c->installed ? "Some files of Blackout are missing. Install it again."
                      : c->on && !c->scripts ? "Also turn on Preferences > Enhancements > Unverified Controller Scripts."
                      : c->on ? "The screen goes black. Touch it to turn it on." : "The screen only dims, as Akai made it.";
     text(&regular, 27, -1, LEFT + 28, TOGGLE_Y + 85, !c->installed || (c->on && !c->scripts) ? 0xffc24a : 0xa9acb6, note);
@@ -467,11 +473,13 @@ static int write_ppm(const char *path)
 
 int main(int argc, char **argv)
 {
-    int limit = 120, self_test = 0;
+    int limit = 120, self_test = 0, uninstall = 0, refresh = 0;
     const char *render = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--self-test")) self_test = 1;
         else if (!strcmp(argv[i], "--render") && i + 1 < argc) render = argv[++i];
+        else if (!strcmp(argv[i], "--uninstall")) uninstall = 1;
+        else if (!strcmp(argv[i], "--refresh")) refresh = 1;
         else if (!strcmp(argv[i], "--wake")) { backlight_wake(); return 0; }
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) limit = atoi(argv[++i]);
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
@@ -485,8 +493,25 @@ int main(int argc, char **argv)
     dir[n] = 0;
     char *slash = strrchr(dir, '/');
     if (slash) *slash = 0;
-    if (load_font(&regular, dir, "TitilliumWeb-Regular.ttf") || load_font(&semibold, dir, "TitilliumWeb-SemiBold.ttf")
-        || load_picture(&logo_small, dir, "logo-small.png") || load_picture(&logo_large, dir, "logo-large.png")) return 1;
+    app_dir = dir;
+    if (uninstall) {
+        int bad = script_remove();
+        backlight_wake();
+        sync();
+        puts(bad ? "blackout: the start-up script could not be removed" : "blackout: the start-up script is removed");
+        return bad ? 1 : 0;
+    }
+    if (refresh) {
+        Config c;
+        config_read(&c);
+        int bad = c.on && script_add();
+        sync();
+        puts(bad ? "blackout: the start-up script could not be updated" : c.on ? "Blackout is on." : "Blackout is off. Open it on the MPC to turn it on.");
+        return bad ? 1 : 0;
+    }
+    if (load_font(&regular, dir, "TitilliumWeb-Regular.ttf") || load_font(&semibold, dir, "TitilliumWeb-SemiBold.ttf")) return 1;
+    load_picture(&logo_small, dir, "logo-small.png");
+    load_picture(&logo_large, dir, "logo-large.png");
 
     Page page_state = { .left = limit };
     Page *p = &page_state;

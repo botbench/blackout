@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Xander Soldaat (electric tapioca) */
 /* Runs without an MPC. The files are in a new folder in /tmp (BLACKOUT_ROOT),
  * which goes away with the build container. */
 #define main blackout_main
@@ -116,14 +118,26 @@ int main(void)
 
     /* on and off */
     put(SETTINGS, before);
-    put(DEVICE "/screenOff.ini", "[info]\n"); put(DEVICE "/screenOff.lua", ""); put(DEVICE "/screenoff_helper.so", "");
-    CHECK(!config_read(&a) && a.installed && a.on);
-    n = a; CHECK(!config_write(&a, &n) && same(RULE_FILE, rule_text));
-    n.on = 0; CHECK(!config_write(&a, &n) && !exists(at(RULE_FILE)));
-    CHECK(!config_read(&a) && a.installed && !a.on && same(DEVICE "/screenOff.ini.off", "[info]\n"));
-    n = a; CHECK(!config_write(&a, &n));                    /* off stays off, also without a rule file */
-    n.on = 1; CHECK(!config_write(&a, &n) && same(RULE_FILE, rule_text));
-    CHECK(!config_read(&a) && a.on && same(SETTINGS, before));
+    char app[64];
+    snprintf(app, sizeof app, "%s/app", root);
+    app_dir = app;
+    CHECK(!config_read(&a) && !a.installed && !a.on);
+    n = a; CHECK(!config_write(&a, &n));                    /* our files are missing: off, no error */
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s/app/screen-off'", root); CHECK(system(cmd) == 0);
+    put("/app/screen-off/screenOff.ini", "[info]\n"); put("/app/screen-off/screenOff.lua", "lua\n"); put("/app/screen-off/screenoff_helper.so", "so\n");
+    CHECK(!exists(at(DEVICE)) && rmdir(at(DEVICES)) == 0);          /* a new MPC has no "Devices" */
+    CHECK(!config_read(&a) && a.installed && !a.on);
+    n = a; n.on = 1; CHECK(!config_write(&a, &n) && same(RULE_FILE, rule_text));
+    CHECK(same(DEVICE "/screenOff.ini", "[info]\n") && same(DEVICE "/screenOff.lua", "lua\n") && same(DEVICE "/screenoff_helper.so", "so\n"));
+    CHECK(!config_read(&a) && a.installed && a.on && same(SETTINGS, before));
+    put(DEVICE "/screenOff.lua", "older\n");
+    n = a; CHECK(!config_write(&a, &n) && same(DEVICE "/screenOff.lua", "lua\n"));   /* Save also updates */
+    put(DEVICE "/screenOff.ini.off", "older version\n");
+    n.on = 0; CHECK(!config_write(&a, &n) && !exists(at(RULE_FILE)) && !exists(at(DEVICE)) && exists(at(DEVICES)));
+    CHECK(!config_read(&a) && a.installed && !a.on);
+    CHECK(script_remove() == 0);                            /* nothing there: no error */
+    CHECK(script_add() == 0); put(DEVICE "/mine.txt", "x"); /* a file that is not ours stays */
+    CHECK(script_remove() == 0 && exists(at(DEVICE "/mine.txt")) && !exists(at(DEVICE "/screenOff.ini")));
 
     puts(failed ? "tests: FAILED" : "tests: OK");
     return failed;

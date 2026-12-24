@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Xander Soldaat (electric tapioca) */
 /* The udev rule that turns the screen off. Used by the page and by the start-up helper.
  *
  * The MPC dims its screen by writing 3 to the backlight. Its normal levels are 6, 11, 19 and 29,

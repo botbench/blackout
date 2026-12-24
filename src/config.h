@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Xander Soldaat (electric tapioca) */
 /* Reads and changes the settings. Everything here runs while MPC is stopped. */
 #ifndef BLACKOUT_CONFIG_H
 #define BLACKOUT_CONFIG_H
@@ -8,14 +10,15 @@
 #include "rule.h"
 
 #define SETTINGS "/data/Settings/MPC/MPC.settings"
-#define DEVICE   "/nvme/MPC Documents/Devices/Screen Off"
+#define DEVICES  "/nvme/MPC Documents/Devices"
+#define DEVICE   DEVICES "/Screen Off"
 #define KEY_WALL "TUI.Screensaver.Timeout"
 #define KEY_BATT "TUI.Screensaver.BatteryTimeout"
 #define KEY_UCS  "Enhancements.UnverifiedControllerScripts"
 
 typedef struct {
     int on;             /* the start-up script is active */
-    int installed;      /* the start-up script is there */
+    int installed;      /* our own copy of the start-up script is there */
     int scripts;        /* MPC allows unsigned scripts: 1 yes, 0 no */
     long wall, batt;    /* milliseconds; 0 = never; -1 = not in the file */
 } Config;
@@ -96,7 +99,7 @@ static char *set_value(const char *s, const char *key, long v)
 
 /* Writes a complete new file next to the old one, then swaps them, so a power loss leaves one good file. */
 static int replace_file(const char *path, const char *data, size_t size, const struct stat *like)
-{
+{       /* like: copy owner and permissions from this; NULL = leave them */
     char tmp[1100], dir[1100];
     snprintf(tmp, sizeof tmp, "%s.blackout-new", path);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
@@ -106,7 +109,7 @@ static int replace_file(const char *path, const char *data, size_t size, const s
         ssize_t n = write(fd, data + done, size - done);
         if (n > 0) done += (size_t)n; else if (errno != EINTR) bad = 1;
     }
-    if (fchmod(fd, like->st_mode & 07777) || fchown(fd, like->st_uid, like->st_gid)) bad = 1;
+    if (like && (fchmod(fd, like->st_mode & 07777) || fchown(fd, like->st_uid, like->st_gid))) bad = 1;
     if (fsync(fd)) bad = 1;
     if (close(fd)) bad = 1;
     if (bad || rename(tmp, path)) { unlink(tmp); return -1; }
@@ -119,13 +122,62 @@ static int replace_file(const char *path, const char *data, size_t size, const s
 
 static int exists(const char *path) { return access(path, F_OK) == 0; }
 
+/* The start-up script is a folder in MPC's "Devices". Blackout puts it there when it is turned on and
+ * takes it away when it is turned off, so the launcher folder holds everything. */
+static const char *app_dir = ".";       /* the launcher folder */
+static const char *const script_files[] = { "screenoff_helper.so", "screenOff.lua", "screenOff.ini" };
+enum { SCRIPT_FILES = 3 };              /* the .ini is last: MPC looks for that one */
+
+static void script_path(char *out, size_t room, int ours, int i)
+{
+    if (ours) snprintf(out, room, "%s/screen-off/%s", app_dir, script_files[i]);
+    else snprintf(out, room, "%s/%s", at(DEVICE), script_files[i]);
+}
+
+static int script_add(void)
+{
+    char from[1200], to[1200];
+    mkdir(at(DEVICES), 0755);
+    mkdir(at(DEVICE), 0755);
+    for (int i = 0; i < SCRIPT_FILES; i++) {
+        size_t n;
+        script_path(from, sizeof from, 1, i);
+        script_path(to, sizeof to, 0, i);
+        char *s = read_file(from, &n);
+        int bad = !s || replace_file(to, s, n, NULL);
+        free(s);
+        if (bad) return -1;
+    }
+    unlink(at(DEVICE "/screenOff.ini.off"));    /* from an older version */
+    return rule_write(at(RULE_DIR0), at(RULE_DIR), at(RULE_FILE));
+}
+
+/* Also used by --uninstall. Removes only what script_add made. */
+static int script_remove(void)
+{
+    char path[1200];
+    int bad = 0;
+    for (int i = SCRIPT_FILES - 1; i >= 0; i--) {
+        script_path(path, sizeof path, 0, i);
+        if (unlink(path) && errno != ENOENT) bad = 1;
+    }
+    unlink(at(DEVICE "/screenOff.ini.off"));
+    rmdir(at(DEVICE));
+    if (unlink(at(RULE_FILE)) && errno != ENOENT) bad = 1;
+    return bad ? -1 : 0;
+}
+
 /* NULL when all is good, else what is wrong. */
 static const char *config_read(Config *c)
 {
     size_t n;
     c->on = exists(at(DEVICE "/screenOff.ini"));
-    c->installed = (c->on || exists(at(DEVICE "/screenOff.ini.off")))
-                && exists(at(DEVICE "/screenOff.lua")) && exists(at(DEVICE "/screenoff_helper.so"));
+    c->installed = 1;
+    for (int i = 0; i < SCRIPT_FILES; i++) {
+        char path[1200];
+        script_path(path, sizeof path, 1, i);
+        if (!exists(path)) c->installed = 0;
+    }
     c->wall = c->batt = -1;
     c->scripts = 0;
     char *s = read_file(at(SETTINGS), &n);
@@ -161,15 +213,8 @@ static const char *config_write(const Config *old, const Config *new)
         free(s); free(a); free(b);
         if (err) return err;
     }
-    if (new->installed) {
-        if (new->on != old->on) {
-            const char *ini = at(DEVICE "/screenOff.ini"), *off = at(DEVICE "/screenOff.ini.off");
-            if (new->on ? rename(off, ini) : rename(ini, off)) return "Blackout cannot be turned on or off.";
-        }
-        if (new->on) {
-            if (rule_write(at(RULE_DIR0), at(RULE_DIR), at(RULE_FILE))) return "The screen rule cannot be written.";
-        } else if (unlink(at(RULE_FILE)) && errno != ENOENT) return "The screen rule cannot be removed.";
-    }
+    if (new->installed && new->on && script_add()) return "Blackout cannot be turned on.";
+    if (!new->on && script_remove()) return "Blackout cannot be turned off.";
     sync();
     return NULL;
 }

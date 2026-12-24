@@ -1,0 +1,24 @@
+electric tapioca name and banner
+
+Copyright (C) 2026 Xander Soldaat (electric tapioca). All rights reserved.
+
+This notice covers the name "electric tapioca" and these pictures:
+
+    electric-tapioca-banner-night-transparent.png
+    logo-small.png
+    logo-large.png
+
+They are NOT covered by the GNU General Public License that covers Blackout. Only these uses are
+allowed, and only free of charge:
+
+  - You may share complete, unchanged copies of Blackout with the name and the pictures in them,
+    for example on a download site or in a catalogue such as Open MPC.
+  - You may show the name, and screenshots of Blackout, on a page that offers or describes it.
+  - You may keep the pictures in a copy of the source that you make to send changes to the original
+    project.
+
+Every other use needs written permission from the copyright holder. If you share your own, changed
+version, or if you ask money for it, delete these pictures and the name first. Blackout works
+without them: the page then shows no banner, and the closing screen shows the word "Blackout".
+
+You do not have to delete the name from the copyright lines. The GPL asks you to keep those.

@@ -1,11 +1,19 @@
 # Blackout
 
+<p align="center">
+  <img src="docs/screenshot-main.png" width="640" alt="The Blackout page: an on/off switch, the idle time for wall power and battery, and the Cancel and Save buttons">
+  <br>
+  <img src="docs/screenshot-closing.png" width="640" alt="The closing screen: the electric tapioca banner and the text Saved. Starting MPC...">
+</p>
+
 Turns the screen of the Akai MPC Live III fully off when it is idle. The MPC itself only dims it.
 Needs MPC OS 3.11.
 
-- **Screen Off**: a small controller script that MPC loads at start-up. It adds one udev rule:
-  when MPC dims the screen, the rule sets the backlight to 0. MPC wakes the screen as usual.
-- **Blackout**: a launcher in the mode menu with a settings page.
+- **Blackout** is a launcher: a tile in the mode menu that opens a settings page.
+- When you turn it on, it puts a small controller script in `MPC Documents/Devices/Screen Off`. MPC loads
+  it at start-up. It adds one udev rule: when MPC dims the screen, the rule sets the backlight to 0.
+  MPC wakes the screen as usual.
+- When you turn it off, it removes the script and the rule again.
 
 **Save your project before you open Blackout.** The page needs the whole screen, so the MPC app stops
 without a question, and unsaved changes are lost. The MPC app starts again when the page closes.
@@ -13,15 +21,26 @@ without a question, and unsaved changes are lost. The MPC app starts again when 
 ## Set up the MPC
 
 In Preferences > Enhancements, turn on **Enable Enhancements**, **Launchers** and
-**Unverified Controller Scripts**. The installer also needs SSH (Developer Mode).
+**Unverified Controller Scripts**.
 
 After a crash, MPC can turn the enhancements off. If the screen only dims again, look there first.
 
+## Install from the zip
+
+1. Copy the folder `blackout` to `Launchers` inside `MPC Documents` on the MPC's internal drive.
+2. Open the mode menu, go past the last page and press **Blackout**.
+3. Turn it on, choose the times and press **Save**.
+
+To remove it, turn it off, press **Save**, and then delete the folder `blackout`.
+
 ## Build and install (macOS, podman)
+
+The installer needs SSH (Developer Mode).
 
     ./build.sh
     ./install.sh
     ./install.sh uninstall      # removes the launcher and the start-up script
+    ./package.sh                # makes the zip for a release
 
 ## The page
 
@@ -56,6 +75,17 @@ Logs:
 
     ssh root@mpc-live-iii.local 'cat /run/blackout-ui.log; journalctl -b | grep screen-off'
 
+## What Blackout changes outside its own folder
+
+| Path | What | Removed when you turn it off |
+|---|---|---|
+| `/nvme/MPC Documents/Devices/Screen Off/` | the start-up script | yes |
+| `/run/udev/rules.d/99-mpc-screen-off.rules` | the udev rule (in memory) | yes |
+| `/data/Settings/MPC/MPC.settings` | MPC's two dimming times | no, they stay as you set them |
+| `/data/Settings/MPC/MPC.settings.blackout-backup` | the settings from before the last change | no |
+
+It runs as root, as all launchers do, and stops the MPC app while its page is open. It uses no network.
+
 ## Files
 
 | Path | What |
@@ -64,7 +94,7 @@ Logs:
 | `src/config.h` | reads and changes the settings |
 | `src/rule.h` | the udev rule |
 | `screen-off/` | the start-up script and its helper |
-| `launcher/` | what the mode menu reads: `launcher.json`, `launch.sh`, the tile |
+| `launcher/` | `launcher.json`, `launch.sh` and the tile for the mode menu, and `uninstall.sh` |
 | `tests/` | run by `build.sh` |
 | `assets/` | Titillium Web fonts (SIL Open Font License, see `OFL-TitilliumWeb.txt`) |
 | `assets/logo-*.png` | cropped, smaller copies of the electric tapioca banner in the same folder |
@@ -72,3 +102,20 @@ Logs:
 
 Hardware facts (screen direction, touch range) come from
 [open-mpc/mpc-custom-apps](https://github.com/open-mpc/mpc-custom-apps).
+
+## Licence
+
+Copyright (C) 2026 Xander Soldaat (electric tapioca)
+
+Blackout is free software: you can share it and change it under the GNU General Public License,
+version 3 or (at your option) any later version. It comes without any warranty. See `LICENSE`.
+
+These parts have their own terms:
+
+| Part | Terms |
+|---|---|
+| The name and banner "electric tapioca" (`assets/electric-tapioca-*.png`, `assets/logo-*.png`) | **All rights reserved**, not under the GPL. You may share complete, unchanged copies free of charge. See `LICENSE-banner.txt`. Blackout also works without these files. |
+| `assets/TitilliumWeb-*.ttf` | SIL Open Font License, see `assets/OFL-TitilliumWeb.txt` |
+| `vendor/stb_*.h` | public domain or MIT, see the end of each file |
+
+Blackout is not made or supported by Akai Professional or inMusic. Use it at your own risk.

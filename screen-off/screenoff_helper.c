@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Xander Soldaat (electric tapioca) */
 /* Called one time by screenOff.lua when MPC starts. Writes the udev rule and ends.
  * It starts no process and does not use the Lua state. */
 #include "rule.h"

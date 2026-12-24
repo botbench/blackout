@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Copyright (C) 2026 Xander Soldaat (electric tapioca)
 -- Screen off for the MPC Live III. Runs when MPC starts and writes one udev rule.
 -- The rule changes the screensaver brightness (1 to 4) to 0. The Blackout page turns it on and off.
 --
