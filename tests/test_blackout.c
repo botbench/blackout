@@ -139,6 +139,15 @@ int main(void)
     CHECK(script_add() == 0); put(DEVICE "/mine.txt", "x"); /* a file that is not ours stays */
     CHECK(script_remove() == 0 && exists(at(DEVICE "/mine.txt")) && !exists(at(DEVICE "/screenOff.ini")));
 
+    /* uninstall */
+    put(DEVICE "/screenOff.ini", "[info]\n"); put(BACKUP, "old"); put(UI_LOG, "log"); put(SETTINGS "-other", "x");
+    CHECK(rule_write(at(RULE_DIR0), at(RULE_DIR), at(RULE_FILE)) == 0);
+    n = a; n.on = 0; CHECK(!config_write(&a, &n) && exists(at(BACKUP)));    /* turning off keeps the backup */
+    CHECK(script_add() == 0 && remove_all() == 0);
+    CHECK(!exists(at(DEVICE "/screenOff.ini")) && !exists(at(RULE_FILE)) && !exists(at(BACKUP)) && !exists(at(UI_LOG)));
+    CHECK(same(SETTINGS, before) && exists(at(SETTINGS "-other")) && exists(at(DEVICE "/mine.txt")));
+    CHECK(remove_all() == 0);                               /* a second time: no error */
+
     puts(failed ? "tests: FAILED" : "tests: OK");
     return failed;
 }

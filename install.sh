@@ -21,18 +21,16 @@ rm -f screen-off/screenOff.ini screen-off/screenOff.lua screen-off/screenoff_hel
 rm -f blackout launch.sh uninstall.sh launcher.json button.png README.md VERSION \
       TitilliumWeb-Regular.ttf TitilliumWeb-SemiBold.ttf OFL-TitilliumWeb.txt \
       logo-small.png logo-large.png LICENSE LICENSE-banner.txt
-rm -f /run/blackout-ui.log /run/blackout-ui.lock
 cd ..
 rmdir blackout/screen-off blackout 2>/dev/null
 sync
 left=0
-for f in "$PWD/blackout" "/nvme/MPC Documents/Devices/Screen Off" /run/udev/rules.d/99-mpc-screen-off.rules; do
+for f in "$PWD/blackout" "/nvme/MPC Documents/Devices/Screen Off" /run/udev/rules.d/99-mpc-screen-off.rules \
+         /data/Settings/MPC/MPC.settings.blackout-backup; do
     [ ! -e "$f" ] || { echo "Still there: $f"; left=1; }
 done
 [ $left = 1 ] || echo "Removed. Nothing of Blackout is left."
 echo "The dimming times in Preferences stay as they are."
-B=/data/Settings/MPC/MPC.settings.blackout-backup
-[ ! -f $B ] || echo "The backup of your MPC settings is still in $B. It contains your MPC passwords."
 exit $left
 EOF
     exit 0

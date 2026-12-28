@@ -6,7 +6,7 @@
  *   blackout --render FILE.ppm    write the page to a picture; needs no screen
  *   blackout --wake               turn the backlight on if it is off
  *   blackout --refresh            if Blackout is on, put the newest start-up script there (install.sh)
- *   blackout --uninstall          take the start-up script away again (uninstall.sh)
+ *   blackout --uninstall          remove everything outside this folder (uninstall.sh)
  *   blackout --seconds N          run; end without saving after N seconds without a touch
  *
  * launch.sh stops MPC before this program and systemd starts MPC after it.
@@ -495,10 +495,10 @@ int main(int argc, char **argv)
     if (slash) *slash = 0;
     app_dir = dir;
     if (uninstall) {
-        int bad = script_remove();
+        int bad = remove_all();
         backlight_wake();
         sync();
-        puts(bad ? "blackout: the start-up script could not be removed" : "blackout: the start-up script is removed");
+        puts(bad ? "blackout: some files could not be removed" : "blackout: removed the start-up script, the rule and the settings backup");
         return bad ? 1 : 0;
     }
     if (refresh) {

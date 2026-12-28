@@ -31,7 +31,9 @@ After a crash, MPC can turn the enhancements off. If the screen only dims again,
 2. Open the mode menu, go past the last page and press **Blackout**.
 3. Turn it on, choose the times and press **Save**.
 
-To remove it, turn it off, press **Save**, and then delete the folder `blackout`.
+To remove it, run `uninstall.sh` in that folder on the MPC (over SSH), then delete the folder `blackout`.
+Without SSH: turn it off, press **Save**, and then delete the folder. In that case, only the settings backup
+(see below) stays on the MPC.
 
 ## Build and install (macOS, podman)
 
@@ -77,12 +79,13 @@ Logs:
 
 ## What Blackout changes outside its own folder
 
-| Path | What | Removed when you turn it off |
-|---|---|---|
-| `/nvme/MPC Documents/Devices/Screen Off/` | the start-up script | yes |
-| `/run/udev/rules.d/99-mpc-screen-off.rules` | the udev rule (in memory) | yes |
-| `/data/Settings/MPC/MPC.settings` | MPC's two dimming times | no, they stay as you set them |
-| `/data/Settings/MPC/MPC.settings.blackout-backup` | the settings from before the last change | no |
+| Path | What | Turned off | Uninstalled |
+|---|---|---|---|
+| `/nvme/MPC Documents/Devices/Screen Off/` | the start-up script | removed | removed |
+| `/run/udev/rules.d/99-mpc-screen-off.rules` | the udev rule (in memory) | removed | removed |
+| `/data/Settings/MPC/MPC.settings` | MPC's two dimming times | stay as you set them | stay as you set them |
+| `/data/Settings/MPC/MPC.settings.blackout-backup` | the settings from before the last change | stays | removed |
+| `/run/blackout-ui.log`, `/run/blackout-ui.lock` | the log and a lock (in memory) | stay until a restart | removed |
 
 It runs as root, as all launchers do, and stops the MPC app while its page is open. It uses no network.
 

@@ -12,6 +12,9 @@
 #define SETTINGS "/data/Settings/MPC/MPC.settings"
 #define DEVICES  "/nvme/MPC Documents/Devices"
 #define DEVICE   DEVICES "/Screen Off"
+#define BACKUP   SETTINGS ".blackout-backup"
+#define UI_LOG   "/run/blackout-ui.log"
+#define UI_LOCK  "/run/blackout-ui.lock"
 #define KEY_WALL "TUI.Screensaver.Timeout"
 #define KEY_BATT "TUI.Screensaver.BatteryTimeout"
 #define KEY_UCS  "Enhancements.UnverifiedControllerScripts"
@@ -152,7 +155,7 @@ static int script_add(void)
     return rule_write(at(RULE_DIR0), at(RULE_DIR), at(RULE_FILE));
 }
 
-/* Also used by --uninstall. Removes only what script_add made. */
+/* Removes only what script_add made. */
 static int script_remove(void)
 {
     char path[1200];
@@ -165,6 +168,17 @@ static int script_remove(void)
     rmdir(at(DEVICE));
     if (unlink(at(RULE_FILE)) && errno != ENOENT) bad = 1;
     return bad ? -1 : 0;
+}
+
+/* For --uninstall: everything that Blackout made outside its own folder. The backup holds the user's MPC
+ * passwords, so it must not stay behind. MPC.settings itself, with the chosen times, is not touched. */
+static int remove_all(void)
+{
+    static const char *const files[] = { BACKUP, SETTINGS ".blackout-new", UI_LOG, UI_LOCK };
+    int bad = script_remove();
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++)
+        if (unlink(at(files[i])) && errno != ENOENT) bad = -1;
+    return bad;
 }
 
 /* NULL when all is good, else what is wrong. */
