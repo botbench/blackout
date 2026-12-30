@@ -264,7 +264,7 @@ static void draw(const Page *p)
     snprintf(s, sizeof s, "MPC returns in %d s without saving", p->left);
     text(&regular, 28, 1, W - LEFT, 86, 0x9a9da8, s);
     if (p->error) {
-        text(&semibold, 48, 0, W / 2, 340, 0xffc24a, "Not saved");
+        text(&semibold, 48, 0, W / 2, 340, 0xffc24a, p->error == err_partly ? "Partly saved" : "Not saved");
         text(&regular, 36, 0, W / 2, 420, 0xdcdde2, p->error);
         button("Back to MPC", 490, 300, press == CANCEL, 0);
         return;
@@ -569,7 +569,8 @@ int main(int argc, char **argv)
         }
     }
     printf("blackout: end (%s)\n", why);
-    p->closing = !strcmp(why, "Save") ? "Saved. Starting MPC..." : "Nothing changed. Starting MPC...";
+    p->closing = !strcmp(why, "Save") ? "Saved. Starting MPC..."
+               : p->error == err_partly ? "Starting MPC..." : "Nothing changed. Starting MPC...";
     draw(p);
     screen_show(&screen);
     usleep(1500000);

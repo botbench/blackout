@@ -203,11 +203,17 @@ static const char *config_read(Config *c)
     return NULL;
 }
 
-/* Changes only what is different. NULL when all is good, else what is wrong. */
+/* The one error after which something did change. The page compares the pointer. */
+static const char err_partly[] = "Only a part was saved. Open Blackout again and check it.";
+
+/* Changes only what is different. NULL when all is good, else what is wrong.
+ * If turning on or off fails, it puts the old state back, so an error means "nothing changed". */
 static const char *config_write(const Config *old, const Config *new)
 {
+    char *before = NULL;        /* the old settings file, if we changed it */
+    size_t before_size = 0;
+    struct stat st;
     if (new->wall != old->wall || new->batt != old->batt) {
-        struct stat st;
         size_t n;
         char backup[1100];
         const char *path = at(SETTINGS);
@@ -224,12 +230,21 @@ static const char *config_write(const Config *old, const Config *new)
             else if (replace_file(path, b, strlen(b), &st)) err = "The MPC settings file cannot be written.";
             else err = NULL;
         }
-        free(s); free(a); free(b);
-        if (err) return err;
+        free(a); free(b);
+        if (err) { free(s); return err; }
+        before = s;
+        before_size = n;
     }
-    if (new->installed && new->on && script_add()) return "Blackout cannot be turned on.";
-    if (!new->on && script_remove()) return "Blackout cannot be turned off.";
+    const char *err = NULL;
+    if (new->installed && new->on && script_add()) err = "Blackout cannot be turned on.";
+    else if (!new->on && script_remove()) err = "Blackout cannot be turned off.";
+    if (err) {
+        int bad = old->on != new->on && (old->on ? script_add() : script_remove());
+        if (before && replace_file(at(SETTINGS), before, before_size, &st)) bad = 1;
+        if (bad) err = err_partly;
+    }
+    free(before);
     sync();
-    return NULL;
+    return err;
 }
 #endif

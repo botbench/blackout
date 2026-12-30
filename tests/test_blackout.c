@@ -136,6 +136,22 @@ int main(void)
     n.on = 0; CHECK(!config_write(&a, &n) && !exists(at(RULE_FILE)) && !exists(at(DEVICE)) && exists(at(DEVICES)));
     CHECK(!config_read(&a) && a.installed && !a.on);
     CHECK(script_remove() == 0);                            /* nothing there: no error */
+
+    /* a Save that fails halfway puts everything back */
+    CHECK(unlink(at("/app/screen-off/screenOff.ini")) == 0);        /* the files go in, but the last one fails */
+    n = a; n.on = 1; n.wall = 120000; n.batt = 60000;
+    CHECK(config_write(&a, &n) != NULL && same(SETTINGS, before));
+    CHECK(!exists(at(DEVICE)) && !exists(at(RULE_FILE)));
+    put("/app/screen-off/screenOff.ini", "[info]\n");
+    CHECK(!config_write(&a, &n) && same(SETTINGS, HEAD WALLV("120000") BATTV("60000") UCS TAIL));   /* again: good */
+    put(SETTINGS, before);
+    CHECK(!config_read(&a) && a.on);
+    CHECK(unlink(at(DEVICE "/screenOff.lua")) == 0 && mkdir(at(DEVICE "/screenOff.lua"), 0755) == 0);
+    n = a; n.on = 0; n.wall = 120000;                       /* off fails, and on again fails too */
+    CHECK(config_write(&a, &n) == err_partly && same(SETTINGS, before));
+    CHECK(rmdir(at(DEVICE "/screenOff.lua")) == 0);
+    CHECK(script_remove() == 0);
+
     CHECK(script_add() == 0); put(DEVICE "/mine.txt", "x"); /* a file that is not ours stays */
     CHECK(script_remove() == 0 && exists(at(DEVICE "/mine.txt")) && !exists(at(DEVICE "/screenOff.ini")));
 
